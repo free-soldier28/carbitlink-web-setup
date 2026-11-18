@@ -144,11 +144,16 @@ export async function launchApp(adb: Adb, client: ClientDef): Promise<LaunchResu
 }
 
 // Pull the actual crash reason when the app dies right after launch.
+// Keep a wide window: vendor ROMs (OPlus/MIUI) emit so many system lines in the
+// seconds after `am start` that the FATAL/SIGABRT block falls outside a small
+// `-t 200` tail. Filter on the crash markers too - native aborts (SIGABRT,
+// "Check failed" in libart/shadowhook) do not always carry a FATAL EXCEPTION
+// line with the app package in it.
 export async function collectLaunchDiagnostics(adb: Adb, client: ClientDef): Promise<string> {
-  const filter = `(${client.pkg}|AndroidRuntime|FATAL|ActivityManager|AccessibilityService)`;
+  const filter = `(${client.pkg}|AndroidRuntime|FATAL|SIGABRT|Check failed|new_local_ref|thread\\.cpp|libc|debuggerd|ActivityManager|AccessibilityService)`;
   const log = await shellText(
     adb,
-    `logcat -d -t 200 | grep -iE "${filter}" | tail -60`,
+    `logcat -d -t 3000 | grep -iE "${filter}" | tail -120`,
   ).catch(() => '');
   return log.trim() || 'logcat returned no matching lines';
 }
