@@ -76,6 +76,18 @@ export default function App() {
     setLog((prev) => [...prev, line]);
   }, []);
 
+  const adbRef = useRef<Adb | null>(null);
+
+  // Reset the install checklist when the APK changes or the phone drops.
+  // Without this the previous run's green checkmarks and "Done" banner stay
+  // visible for a different APK, which is misleading.
+  const resetInstallState = useCallback(() => {
+    setSteps([]);
+    setPhase('idle');
+    setInstallError(null);
+    setUpload({ done: 0, total: 0 });
+  }, []);
+
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
   }, [log]);
@@ -87,18 +99,33 @@ export default function App() {
       if (!usbDevice) return;
       const instance = await connect(usbDevice);
       const info = await readDeviceInfo(instance);
+      adbRef.current = instance;
       setAdb(instance);
       setDevice(info);
+      setConnectError(null);
       addLog(`device connected: ${info.model} (Android ${info.androidVersion})`);
+      // WebUSB/ADB link can drop at any time (cable unplugged, debugging
+      // turned off, device asleep). `disconnected` settles once; clear the
+      // stale connection so the UI does not keep showing the old device.
+      void instance.disconnected.then(() => {
+        if (adbRef.current !== instance) return; // a newer connection replaced it
+        adbRef.current = null;
+        setAdb(null);
+        setDevice(null);
+        setConnectError(t.errDisconnected);
+        resetInstallState();
+        addLog(t.logDisconnected);
+      });
     } catch (e) {
       setConnectError(formatConnectError(e));
       addLog(`connect failed: ${e}`);
     }
-  }, [addLog, formatConnectError]);
+  }, [addLog, formatConnectError, resetInstallState, t]);
 
   const onApkChange = useCallback((file: File | null) => {
     setApk(file);
-    if (!file) { setClient(null); return; }
+    if (!file) { setClient(null); resetInstallState(); return; }
+    resetInstallState();
     const detected = detectClient(file.name);
     setClient(detected);
     if (detected) {
@@ -106,7 +133,7 @@ export default function App() {
     } else {
       addLog(`apk selected: ${file.name} → unknown client`);
     }
-  }, [addLog]);
+  }, [addLog, resetInstallState]);
 
   const updateStep = (index: number, patch: Partial<StepState>) => {
     setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));

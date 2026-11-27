@@ -50,6 +50,8 @@ const RU = {
   toggleTheme: 'Переключить тему',
   errDeviceBusy: 'Устройство занято другой программой (например, adb на ПК — setup.bat, VS Code и т.п.). Закройте её и нажмите «Подключить телефон» ещё раз.',
   errConnect: 'Не удалось подключиться к телефону',
+  errDisconnected: 'Телефон отключился (USB-кабель или отладка по USB). Подключите его заново.',
+  logDisconnected: 'device disconnected — connection state reset',
   steps: [
     'Установка APK (атрибуция Play Store)',
     'Разрешения (микрофон, гео, уведомления...)',
@@ -93,6 +95,8 @@ const EN: Dict = {
   toggleTheme: 'Toggle theme',
   errDeviceBusy: 'The device is used by another program (e.g. adb on the PC — setup.bat, VS Code, etc.). Close it and press "Connect phone" again.',
   errConnect: 'Failed to connect to the phone',
+  errDisconnected: 'The phone disconnected (USB cable or USB debugging). Please reconnect it.',
+  logDisconnected: 'device disconnected — connection state reset',
   steps: [
     'Install APK (Play Store attribution)',
     'Permissions (microphone, location, notifications...)',
