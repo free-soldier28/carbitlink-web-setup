@@ -143,6 +143,13 @@ export async function launchApp(adb: Adb, client: ClientDef): Promise<LaunchResu
   return { launched: running !== 'no process', detail: `${detail} (${running})` };
 }
 
+// Clear the crash buffer so a later dump contains only this install session
+// (parity with install.ps1). The accessibility bind starts the app process
+// before the explicit launch, so its crash must land in a clean buffer.
+export async function clearCrashBuffer(adb: Adb): Promise<void> {
+  await shellBestEffort(adb, 'logcat -b crash -c');
+}
+
 // Pull the actual crash reason when the app dies right after launch.
 // Keep a wide window: vendor ROMs (OPlus/MIUI) emit so many system lines in the
 // seconds after `am start` that the FATAL/SIGABRT block falls outside a small
@@ -155,7 +162,17 @@ export async function collectLaunchDiagnostics(adb: Adb, client: ClientDef): Pro
     adb,
     `logcat -d -t 3000 | grep -iE "${filter}" | tail -120`,
   ).catch(() => '');
-  return log.trim() || 'logcat returned no matching lines';
+  // The crash buffer holds Java FATAL blocks and native aborts (SIGABRT,
+  // debuggerd) even when vendor ROM noise floods the main buffer — dump it
+  // alongside the filtered main-buffer view (parity with install.ps1).
+  const crash = await shellText(
+    adb,
+    'logcat -b crash -d -t 300 | tail -120',
+  ).catch(() => '');
+  const parts: string[] = [];
+  if (log.trim()) parts.push(log.trim());
+  if (crash.trim()) parts.push('--- crash buffer ---\n' + crash.trim());
+  return parts.join('\n') || 'logcat returned no matching lines';
 }
 
 // Open the details page for THIS client's accessibility service — the user

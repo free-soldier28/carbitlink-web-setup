@@ -11,6 +11,7 @@ import {
 import { installApk } from './adb/install';
 import {
   addToBatteryWhitelist,
+  clearCrashBuffer,
   collectLaunchDiagnostics,
   enableAccessibility,
   enableNotificationListener,
@@ -62,6 +63,7 @@ export default function App() {
   const [log, setLog] = useState<string[]>([]);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
 
   // Map common connection failures to a friendly localized hint;
@@ -75,6 +77,26 @@ export default function App() {
   const addLog = useCallback((line: string) => {
     setLog((prev) => [...prev, line]);
   }, []);
+
+  // Copy the whole technical log to the clipboard so a user report arrives
+  // with the full diagnostics (crash buffer included), not a hand-picked
+  // screenshot. execCommand fallback covers insecure (plain http) contexts
+  // where the async clipboard API is unavailable.
+  const copyLog = useCallback(async () => {
+    const text = log.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [log]);
 
   const adbRef = useRef<Adb | null>(null);
 
@@ -152,6 +174,12 @@ export default function App() {
     };
 
     try {
+      // Clear the crash buffer first (parity with install.ps1): everything it
+      // holds afterwards belongs to THIS session, including a crash from the
+      // accessibility bind, which starts the app process before the launch.
+      await clearCrashBuffer(adb);
+      addLog('crash buffer cleared');
+
       setStep(current, 'running');
       await enableAccessibility(adb, client);
       setStep(current, 'ok');
@@ -188,8 +216,10 @@ export default function App() {
         addLog(`launch retry: ${launch.detail}`);
       }
 
-      if (!launch.launched) {
-        setStep(current, 'error', t.detailLaunchFail);
+      if (!launch.launched || !bound) {
+        if (!launch.launched) setStep(current, 'error', t.detailLaunchFail);
+        // A dead process also explains "accessibility not bound" — pull the
+        // crash reason even when the launch itself reported OK.
         const diagnostics = await collectLaunchDiagnostics(adb, client);
         diagnostics.split('\n').filter(Boolean).forEach(addLog);
         addLog('--- end of logcat ---');
@@ -395,7 +425,17 @@ export default function App() {
       </section>
 
       <details className="log">
-        <summary>{t.logSummary}</summary>
+        <summary>
+          <span>{t.logSummary}</span>
+          <button
+            className="log-copy"
+            disabled={log.length === 0}
+            title={t.logCopy}
+            onClick={(e) => { e.preventDefault(); void copyLog(); }}
+          >
+            {copied ? t.logCopied : t.logCopy}
+          </button>
+        </summary>
         <div ref={logRef}>
           {log.map((line, i) => <div key={i}>{line}</div>)}
         </div>
